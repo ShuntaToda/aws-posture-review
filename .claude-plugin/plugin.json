@@ -2,5 +2,9 @@
   "name": "aws-posture-review",
   "version": "0.1.0",
   "description": "複数の AWS アカウントと複数のリポジトリを、読み取りだけで Prowler・Checkov・Trivy にかけ、Claude が深掘り・検証して CRITICAL/HIGH/MEDIUM/LOW の最終判定を出す",
-  "author": { "name": "Shunta Toda" }
+  "author": {
+    "name": "Shunta Toda"
+  },
+  "license": "MIT",
+  "repository": "https://github.com/ShuntaToda/aws-posture-review"
 }

@@ -76,3 +76,7 @@ hooks/                               診断中だけ効くガード
 scripts/                             道具の実行・棚卸し・確認・正規化・報告
 examples/                            targets / checks / verdicts の例
 ```
+
+## ライセンス
+
+MIT
