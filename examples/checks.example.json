@@ -1,0 +1,32 @@
+{
+  "checks": [
+    {
+      "id": "sg-ssh-open",
+      "lead": "NET-1",
+      "purpose": "22 番を 0.0.0.0/0 に開けているセキュリティグループ",
+      "service": "ec2",
+      "operation": "describe-security-groups",
+      "region": "ap-northeast-1",
+      "args": ["--filters", "Name=ip-permission.from-port,Values=22", "Name=ip-permission.cidr,Values=0.0.0.0/0", "--query", "SecurityGroups[].GroupId"]
+    },
+    {
+      "id": "console-login-failures",
+      "lead": "IAM-2",
+      "purpose": "コンソールのログイン失敗の件数（本文は取らない）",
+      "service": "logs",
+      "operation": "start-query",
+      "region": "ap-northeast-1",
+      "lookbackDays": 30,
+      "args": ["--log-group-name", "example-cloudtrail", "--query-string", "filter eventName = 'ConsoleLogin' and errorMessage like /Failed/ | stats count() by bin(1d)"]
+    },
+    {
+      "id": "deploy-role-last-used",
+      "lead": "IAM-1",
+      "purpose": "ロールの最終使用日",
+      "service": "iam",
+      "operation": "get-role",
+      "args": ["--role-name", "example-deploy-role", "--query", "Role.RoleLastUsed"],
+      "expectAbsent": ["NoSuchEntity"]
+    }
+  ]
+}

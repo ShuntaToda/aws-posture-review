@@ -1,0 +1,190 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>AWS 診断の仕組み</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;600&family=Sofia+Sans+Condensed:wght@800&family=Noto+Sans+JP:wght@400;700;900&display=swap">
+<style>
+/* VOICE work: 技術の構成図。少ない言葉で流れを見せる
+   IDEA 年次報告書の見開き。白地に黒、Claude の担当だけ朱色の塊
+   PICTURE 対象から判定までの 6 つの駅を結ぶ流れ図。下に「読み取りだけ」の帯
+   COLOUR 白・黒・朱 #ff4a1c、夜は #120d0b に朱
+   TYPE Sofia Sans Condensed 800 + Instrument Sans / Noto Sans JP
+   LAYOUT 上に見出し、全幅の流れ図、その下に 3 列。600px 未満は縦に積む */
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#120d0b);--ink:light-dark(#111111,#f3ece8);--sub:light-dark(#5b5652,#b5aca6);--rule:light-dark(#dcd6d2,#3a302b);--red:#ff4a1c;--onred:#160a05}
+:root[data-theme=light]{color-scheme:light}
+:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 "Instrument Sans","Noto Sans JP",system-ui,sans-serif;overflow-x:clip}
+.band{padding:clamp(28px,4vw,56px) max(5vw,16px)}
+.wrap{max-width:1240px;margin:0 auto}
+h1{font:900 clamp(30px,4.2vw,48px)/1.1 "Noto Sans JP",sans-serif;letter-spacing:-.02em;margin:0 0 12px;text-wrap:balance}
+.lead{margin:0;color:var(--sub);max-width:46em}
+.key{display:flex;flex-wrap:wrap;gap:8px 22px;margin:22px 0 10px;font-size:14px;color:var(--sub)}
+.key span{display:inline-flex;align-items:center;gap:8px}
+.sw{width:16px;height:16px;border:2px solid var(--ink);display:inline-block}
+.sw.c{background:var(--red);border-color:var(--red)}
+.sw.o{background:var(--ink)}
+#fig{width:100%}
+#fig svg{display:block;width:100%}
+svg text{font-family:"Instrument Sans","Noto Sans JP",sans-serif}
+.cols{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:clamp(20px,3vw,40px);border-top:3px solid var(--ink);padding-top:22px}
+h2{font:700 19px/1.3 "Noto Sans JP",sans-serif;margin:0 0 12px}
+.cols ul{list-style:none;margin:0;padding:0}
+.cols li{padding:8px 0;border-bottom:1px solid var(--rule);font-size:15px}
+.cols li b{display:inline-block;min-width:5.2em}
+.claude h2{color:var(--red)}
+.sev{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));margin-top:14px}
+.sev div{padding:14px 12px;font:800 clamp(18px,2.4vw,26px)/1 "Sofia Sans Condensed",sans-serif;letter-spacing:.01em}
+.sev div:nth-child(1){background:var(--red);color:var(--onred)}
+.sev div:nth-child(2){background:color-mix(in srgb,var(--red) 62%,var(--bg));color:var(--onred)}
+.sev div:nth-child(3){background:color-mix(in srgb,var(--red) 28%,var(--bg))}
+.sev div:nth-child(4){background:color-mix(in srgb,var(--red) 10%,var(--bg))}
+.sevnote{display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;font-size:14px;color:var(--sub);margin-top:8px}
+.foot{font-size:14px;color:var(--sub);border-top:1px solid var(--rule);padding-top:14px}
+.big{font-size:22px}
+.tools{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr));gap:0;border-top:3px solid var(--ink)}
+.tool{padding:18px 18px 18px 0;border-bottom:1px solid var(--rule)}
+.tool h3{font:800 24px/1.1 "Sofia Sans Condensed","Noto Sans JP",sans-serif;margin:0 0 8px}
+.tool.c h3{color:var(--red)}
+.tool p{margin:0 0 6px;font-size:15px}
+.tool .what{color:var(--sub);margin-bottom:10px}
+.tool b{display:inline-block;min-width:4.6em;font-size:13px;color:var(--sub);font-weight:600}
+code{font-size:14px;overflow-wrap:anywhere}
+@media(max-width:760px){.cols{grid-template-columns:minmax(0,1fr)}}
+</style>
+</head>
+<body>
+<section class="band">
+<div class="wrap">
+<h1>AWS とコードを、読み取りだけで診断する</h1>
+<p class="lead">道具で広く洗い出し、Claude が深掘りして確かめ、Claude Security と同じ 4 段階で判定します。アカウントもリポジトリも複数まとめて扱えます。</p>
+<div class="key"><span><i class="sw"></i>道具・スクリプト</span><span><i class="sw c"></i>Claude（エージェント）</span><span><i class="sw o"></i>出力</span></div>
+<figure style="margin:0">
+<div id="fig" role="img" aria-label="対象から道具、Claude の深掘り、AWS での確認、2 方向の検証を経て判定に至る流れ。すべて読み取りだけで、手順ごとに人の OK を取る。"></div>
+</figure>
+</div>
+</section>
+
+<section class="band" style="padding-top:0">
+<div class="wrap">
+<h2 class="big">使っているツール</h2>
+<div class="tools">
+<div class="tool"><h3>Prowler</h3><p class="what">AWS の設定を、ベストプラクティスや CIS などの基準と照らし合わせるオープンソースの診断ツール。</p><p><b>見るもの</b>IAM・S3・WAF・ネットワーク・ログなど、数百の確認項目</p><p><b>AWS へ</b>読み取りの API だけ（ReadOnly 権限で動く）</p></div>
+<div class="tool"><h3>Checkov</h3><p class="what">コードに書かれたインフラ設定の誤りを見つける静的解析ツール。AWS には触れない。</p><p><b>見るもの</b>Terraform・CloudFormation・Dockerfile・GitHub Actions</p><p><b>AWS へ</b>触れない（リポジトリのファイルだけ）</p></div>
+<div class="tool"><h3>Trivy</h3><p class="what">既知の脆弱性（CVE）を探すスキャナ。AMI の中身を読んで古いパッケージを洗い出す。</p><p><b>見るもの</b>EC2 の AMI に入っている OS とパッケージ</p><p><b>AWS へ</b>スナップショットの読み取りだけ</p></div>
+<div class="tool"><h3>AWS CLI ＋ aws-vault</h3><p class="what">AWS CLI は棚卸しと確認で使う公式のコマンド。aws-vault は鍵を安全に保管し、MFA で一時的な認証情報を渡す。</p><p><b>見るもの</b>ロール・WAF・SG などの一覧と、当たりの確認</p><p><b>AWS へ</b>許可リストに合う読み取りだけ</p></div>
+<div class="tool c"><h3>Claude Code</h3><p class="what">このパッケージ本体（プラグイン）。道具の結果を読み、深掘り・検証・判定をする。エージェント 7 つ、手順を決めるスキル、ガード用のフックでできている。</p><p><b>見るもの</b>道具の結果・コード・確認の結果</p><p><b>AWS へ</b>自分では呼ばない。確認コマンドを書き、人の OK の後に流す</p></div>
+</div>
+</div>
+</section>
+
+<section class="band" style="padding-top:0">
+<div class="wrap cols">
+<div class="claude">
+<h2>Claude がすること</h2>
+<ul>
+<li>5 つの視点で「攻撃に使えそうな所」を探す</li>
+<li>確かめるための読み取りコマンドを書く</li>
+<li>「本当に起きるか」「防がれていないか」を別々に検証</li>
+<li>重大度と確度を付けて報告する</li>
+</ul>
+</div>
+<div>
+<h2>守り</h2>
+<ul>
+<li>許可リスト外の AWS 呼び出しは流さない</li>
+<li>秘密・ファイル・ログ本文を返す呼び出しは禁止</li>
+<li>dev 以外と禁止アカウントは止める</li>
+<li>手順に番号を振り、1 つずつ人の OK</li>
+</ul>
+</div>
+</div>
+</section>
+
+<section class="band" style="padding-top:0">
+<div class="wrap">
+<h2>判定の 4 段階</h2>
+<div class="sev"><div>CRITICAL</div><div>HIGH</div><div>MEDIUM</div><div>LOW</div></div>
+<div class="sevnote"><span>悪用のしやすさ × 影響の大きさで決める</span><span>前提を確かめきれないものは「確度 低」</span></div>
+<p class="foot" style="margin-top:32px">Claude Code のプラグインとして動きます</p>
+</div>
+</section>
+
+<script>
+{
+const steps=[
+  {t:"対象",k:"tool",i:["AWS ×n","リポジトリ ×n","禁止 ID"]},
+  {t:"道具",k:"tool",i:["Prowler","Checkov","Trivy"]},
+  {t:"深掘り",k:"claude",i:["IAM","通信・データ","秘密・CI/CD","コード×設定","アカウント間"]},
+  {t:"確認",k:"tool",i:["読み取りだけ","dry-run","→ OK → 実行"]},
+  {t:"検証",k:"claude",i:["起きるか","防げているか"]},
+  {t:"判定",k:"out",i:["4 段階＋確度","RESULTS.md","SARIF"]}
+];
+const links=["設定","指摘一覧","当たり","AWS の事実","成立か"];
+const fig=document.getElementById("fig");
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const box=(s,x,y,w,h)=>{
+  const fill=s.k==="claude"?"var(--red)":s.k==="out"?"var(--ink)":"var(--bg)";
+  const ink=s.k==="claude"?"var(--onred)":s.k==="out"?"var(--bg)":"var(--ink)";
+  const stroke=s.k==="claude"?"var(--red)":"var(--ink)";
+  let o=`<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="${fill}" stroke="${stroke}" stroke-width="2"/>`;
+  o+=`<text x="${x+12}" y="${y+28}" fill="${ink}" font-size="18" font-weight="700">${esc(s.t)}</text>`;
+  o+=`<line x1="${x+12}" x2="${x+w-12}" y1="${y+40}" y2="${y+40}" stroke="${ink}" stroke-opacity=".35"/>`;
+  s.i.forEach((it,j)=>{o+=`<text x="${x+12}" y="${y+64+j*24}" fill="${ink}" font-size="14">${esc(it)}</text>`});
+  return o;
+};
+const arrow=(x1,y1,x2,y2)=>`<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="var(--ink)" stroke-width="2" marker-end="url(#ah)"/>`;
+const draw=()=>{
+  const W=fig.clientWidth;
+  const defs=`<defs><marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0L10,5L0,10z" fill="var(--ink)"/></marker></defs>`;
+  const maxI=Math.max(...steps.map(s=>s.i.length));
+  let o="",H;
+  if(W>=1060){
+    const n=steps.length,g=88,bw=(W-2-(n-1)*g)/n,bh=56+maxI*24,top=1;
+    steps.forEach((s,k)=>{
+      const x=1+k*(bw+g);
+      o+=box(s,x,top,bw,bh);
+      if(k<n-1){
+        const ax=x+bw+6,bx=x+bw+g-6,ay=top+bh/2;
+        o+=arrow(ax,ay,bx,ay);
+        o+=`<text x="${(ax+bx)/2}" y="${ay-10}" text-anchor="middle" font-size="13" fill="var(--sub)">${esc(links[k])}</text>`;
+      }
+    });
+    const by=top+bh+26;
+    o+=`<rect x="1" y="${by}" width="${W-2}" height="40" fill="none" stroke="var(--ink)" stroke-width="2" stroke-dasharray="6 5"/>`;
+    o+=`<text x="16" y="${by+26}" font-size="15" font-weight="600" fill="var(--ink)">すべて読み取りだけ ・ 手順ごとに人の OK ・ dev のみ ・ 秘密は表示しない</text>`;
+    H=by+44;
+  }else{
+    // 縦に積む。箱の中は「名前」の列と、項目を並べた格子
+    const bw=Math.min(W-2,680),gap=46,tw=Math.min(110,bw*.3),cw=128,cols=Math.max(1,Math.floor((bw-tw-12)/cw));let y=1;
+    steps.forEach((s,k)=>{
+      const rows=Math.ceil(s.i.length/cols),bh=24+rows*26;
+      const fill=s.k==="claude"?"var(--red)":s.k==="out"?"var(--ink)":"var(--bg)";
+      const ink=s.k==="claude"?"var(--onred)":s.k==="out"?"var(--bg)":"var(--ink)";
+      o+=`<rect x="1" y="${y}" width="${bw}" height="${bh}" fill="${fill}" stroke="${s.k==="claude"?"var(--red)":"var(--ink)"}" stroke-width="2"/>`;
+      o+=`<text x="14" y="${y+bh/2+6}" fill="${ink}" font-size="17" font-weight="700">${esc(s.t)}</text>`;
+      s.i.forEach((it,j)=>{o+=`<text x="${tw+(j%cols)*cw}" y="${y+30+Math.floor(j/cols)*26}" fill="${ink}" font-size="14">${esc(it)}</text>`});
+      y+=bh;
+      if(k<steps.length-1){
+        o+=arrow(40,y+4,40,y+gap-4);
+        o+=`<text x="56" y="${y+gap/2+5}" font-size="13" fill="var(--sub)">${esc(links[k])}</text>`;
+        y+=gap;
+      }
+    });
+    y+=20;
+    o+=`<rect x="1" y="${y}" width="${bw}" height="62" fill="none" stroke="var(--ink)" stroke-width="2" stroke-dasharray="6 5"/>`;
+    o+=`<text x="14" y="${y+26}" font-size="14" font-weight="600" fill="var(--ink)">すべて読み取りだけ・dev のみ</text>`;
+    o+=`<text x="14" y="${y+48}" font-size="14" font-weight="600" fill="var(--ink)">手順ごとに人の OK・秘密は表示しない</text>`;
+    H=y+64;
+  }
+  fig.innerHTML=`<svg viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" aria-hidden="true">${defs}${o}</svg>`;
+};
+const ro=new ResizeObserver(draw);
+ro.observe(fig);
+}
+</script>
+</body>
+</html>

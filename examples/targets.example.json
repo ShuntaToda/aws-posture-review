@@ -1,0 +1,49 @@
+{
+  "project": "example-project",
+  "outputDir": "../aws-posture-scan",
+  "accounts": [
+    {
+      "name": "sandbox-a",
+      "accountId": "111111111111",
+      "profile": "example-sandbox-a",
+      "environment": "dev",
+      "regions": ["ap-northeast-1"],
+      "tools": ["prowler"]
+    },
+    {
+      "name": "sandbox-b",
+      "accountId": "222222222222",
+      "profile": "example-sandbox-b",
+      "environment": "dev",
+      "regions": ["ap-northeast-1", "us-east-1"],
+      "tools": ["prowler", "trivy"],
+      "amis": [
+        { "description": "バッチ用 EC2 の起動テンプレート", "region": "ap-northeast-1", "launchTemplateName": "batch-lt" }
+      ]
+    }
+  ],
+  "repos": [
+    {
+      "name": "api",
+      "path": "../repos/api",
+      "iacPaths": ["."],
+      "exclude": ["docs/snapshot"],
+      "claudeSecurityResults": "../claude-security/api/findings.jsonl"
+    },
+    {
+      "name": "infra",
+      "path": "../repos/infra",
+      "iacPaths": ["cdk.out", ".github/workflows"],
+      "checkovFrameworks": ["cloudformation", "github_actions"]
+    }
+  ],
+  "relations": [
+    { "from": "api", "to": "sandbox-a", "description": "GitHub Actions が ECS にデプロイする" },
+    { "from": "sandbox-a", "to": "sandbox-b", "description": "sandbox-a の SQS を sandbox-b の EC2 が読む" }
+  ],
+  "guard": {
+    "forbiddenAccountIds": ["999999999999"],
+    "allowedEnvironments": ["dev"],
+    "credentialCommand": ["aws-vault", "exec", "{profile}", "--"]
+  }
+}

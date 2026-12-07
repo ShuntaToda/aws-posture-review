@@ -1,0 +1,21 @@
+{
+  "final": [
+    {
+      "id": "F1",
+      "severity": "HIGH",
+      "confidence": "high",
+      "title": "公開インスタンスの SSH が世界中に開いている",
+      "targets": ["sandbox-a"],
+      "summary": "パブリック IP を持つ EC2 のセキュリティグループが 22 番を 0.0.0.0/0 に開けており、パスワード認証も有効。",
+      "evidence": ["verify/sandbox-a/sg-ssh-open.json: 1 件", "inventory/sandbox-a/ec2-instances.ap-northeast-1.json: パブリック IP あり"],
+      "fix": "22 番を閉じ、Session Manager に切り替える。",
+      "related": ["prowler:ec2_securitygroup_allow_ingress_from_internet_to_tcp_port_22"]
+    }
+  ],
+  "findings": {
+    "prowler:ec2_securitygroup_allow_ingress_from_internet_to_tcp_port_22": { "severity": "HIGH", "note": "F1 の根拠" },
+    "checkov:CKV_DOCKER_2": { "severity": "LOW", "note": "ECS 側でヘルスチェックしている" }
+  },
+  "humanChecks": ["このインスタンスに SSH が要る運用があるか"],
+  "coverage": ["CloudTrail の操作履歴は見ていない"]
+}

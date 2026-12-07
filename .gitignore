@@ -1,0 +1,7 @@
+targets.json
+checks/
+out/
+*.sarif
+findings.jsonl
+.DS_Store
+aws-posture-scan/
